@@ -1,19 +1,19 @@
 # Turnkey CMSSW_13_2_X HiForest configuration for HIN-24-022 WP2:
 # 2018 PbPb UPC Data Trigger Efficiency Study on /HIForward/HIRun2018A-PbPb18_MiniAODv1-v1/MINIAOD
 #
-# Resolves Approval Comments C-22 & C-70 (Hannah Bossi & Chris McGinn) and fixes all bugs
-# diagnosed in handover/inventory/cmsRun_100.log.tar.gz:
+# Resolves Approval Comments C-22 & C-70 (Hannah Bossi & Chris McGinn):
 #   1. Enables process.hltanalysis + process.hltobject + process.l1object, clearing the 2023 PbPb
 #      dummy branch lists so TriggerAnalyzer never overflows kMaxHLTFlag = 1000 on the 2018 HIon menu.
-#   2. Configures process.hltfilter with andOr=True (OR) and throw=False across orthogonal 2018
+#   2. Restores particleFlowAnalyser ptMin = 0.0 and absEtaMax = 6.0 (overriding the 13_2_X Run-3
+#      ptMin = 5.0, absEtaMax = 5.0 defaults that would strip soft gap tracks and |eta| > 5.0 HF).
+#   3. Configures process.hltfilter with andOr=True (OR) and throw=False across orthogonal 2018
 #      HIForward reference triggers (ZeroBias_SinglePixelTrack, SingleMu*_NotMBHF2AND, SingleEG3, DoubleEG2).
-#   3. Clusters R = 0.2, 0.4, and 0.6 unsubtracted PF jets simultaneously (fixing akCs2/6 clone bugs
-#      and CMSSW_12_5 / 13_2 extraJets naming).
-#   4. Applies an optional inline loose dijet filter (>= 2 R=0.6 PF jets with pT > 12 GeV, |eta| < 3.5)
+#   4. Clusters R = 0.2, 0.4, and 0.6 unsubtracted PF jets directly from packedPFCandidates with
+#      L2Relative + L2L3Residual JECs and zero MC/DeepCSV b-tagging overhead.
+#   5. Applies an inline loose dijet filter (>= 2 R=0.6 PF jets with pT > 12 GeV, |eta| < 3.5)
 #      BEFORE any EDAnalyzer fills TTrees — preserving 100% of P_T > Q_T, pT1 > 30, pT2 > 20 GeV dijets
 #      across all radii, keeping all TTrees 1-to-1 synchronized, and shrinking full-dataset CRAB output
 #      from ~2 TB to < 500 MB.
-#   5. Sets MessageLogger reportEvery = 5000 (preventing 118 MB per-job stdout logs).
 
 import sys
 import FWCore.ParameterSet.Config as cms
@@ -25,11 +25,10 @@ from Configuration.ProcessModifiers.run2_miniAOD_pp_on_AA_103X_cff import run2_m
 sys.argv = [arg for arg in sys.argv if arg != "noprint"]
 
 options = VarParsing()
+# NOTE: For multiplicity.list, VarParsing.register expects a scalar default string (not a Python list!)
 options.register(
     "inputFiles",
-    [
-        "/store/hidata/HIRun2018A/HIForward/MINIAOD/PbPb18_MiniAODv1-v1/100000/bbfb74c1-2421-40d2-9bd0-532993b2460c.root"
-    ],
+    "/store/hidata/HIRun2018A/HIForward/MINIAOD/PbPb18_MiniAODv1-v1/100000/bbfb74c1-2421-40d2-9bd0-532993b2460c.root",
     VarParsing.multiplicity.list,
     VarParsing.varType.string,
     "Input MiniAOD files",
@@ -60,7 +59,7 @@ options.register(
     0,
     VarParsing.multiplicity.singleton,
     VarParsing.varType.int,
-    "1 = also retain pure signal HLT_HIUPC_SingleEG5_NotMBHF2AND_v* events (useful for local smoke tests)",
+    "1 = also retain pure signal HLT_HIUPC_SingleEG5_NotMBHF2AND_v* events (used in local smoke tests)",
 )
 options.register(
     "applyLooseDijetFilter",
@@ -92,10 +91,17 @@ options.register(
 )
 options.parseArguments()
 
+input_files_flat = []
+for item in options.inputFiles:
+    if isinstance(item, (list, tuple)):
+        input_files_flat.extend(str(x) for x in item if x)
+    elif item:
+        input_files_flat.append(str(item))
+
 process = cms.Process("HiForest", Run2_2018_pp_on_AA, run2_miniAOD_pp_on_AA_103X)
 
 ###############################################################################
-# HiForest info & MessageLogger
+# HiForest info, GlobalTag & MessageLogger
 ###############################################################################
 process.load("HeavyIonsAnalysis.EventAnalysis.HiForestInfo_cfi")
 process.HiForestInfo.info = cms.vstring("HiForest, miniAOD, 132X, data, HIN-24-022 WP2 TriggerStudy")
@@ -110,7 +116,7 @@ process.MessageLogger.cerr.FwkReport.reportEvery = 5000
 process.source = cms.Source(
     "PoolSource",
     duplicateCheckMode=cms.untracked.string("noDuplicateCheck"),
-    fileNames=cms.untracked.vstring(options.inputFiles),
+    fileNames=cms.untracked.vstring(*input_files_flat),
 )
 process.maxEvents = cms.untracked.PSet(input=cms.untracked.int32(options.maxEvents))
 
@@ -137,8 +143,7 @@ process.TFileService = cms.Service("TFileService", fileName=cms.string(options.o
 # Event, HLT, L1, PF, and ZDC Analyzers
 ###############################################################################
 process.load("HeavyIonsAnalysis.EventAnalysis.hltanalysis_cfi")
-# CRITICAL FIX: Clear 2023 PbPb dummy branch lists so 2018 HLT menu (~550 paths)
-# never exceeds TriggerAnalyzer kMaxHLTFlag = 1000.
+# Clear 2023 PbPb dummy branch lists so 2018 HLT menu (~550 paths) never overflows kMaxHLTFlag = 1000
 process.hltanalysis.hltdummybranches = cms.vstring()
 process.hltanalysis.l1dummybranches = cms.vstring()
 
@@ -150,7 +155,12 @@ process.hiEvtAnalyzer.doEvtPlaneFlat = cms.bool(False)
 process.load("HeavyIonsAnalysis.EventAnalysis.skimanalysis_cfi")
 process.load("HeavyIonsAnalysis.EventAnalysis.hltobject_cfi")
 process.load("HeavyIonsAnalysis.EventAnalysis.l1object_cfi")
+
 process.load("HeavyIonsAnalysis.EventAnalysis.particleFlowAnalyser_cfi")
+# CRITICAL FIX: Override 13_2_X defaults (ptMin=5.0, absEtaMax=5.0) so soft gap tracks (>=0.49 GeV),
+# HE (1.1 GeV), EE, and full HF (3.0 < |eta| < 5.2) are all preserved for HIN-24-022 rapidity-gap cuts!
+process.particleFlowAnalyser.ptMin = cms.double(0.0)
+process.particleFlowAnalyser.absEtaMax = cms.double(6.0)
 
 # Store trigger objects specifically for the 2018 HIForward UPC paths (prefixes end in _v)
 process.hltobject.triggerNames = cms.vstring(
@@ -169,57 +179,103 @@ process.hltobject.triggerNames = cms.vstring(
 process.load("HeavyIonsAnalysis.ZDCAnalysis.QWZDC2018Producer_cfi")
 process.load("HeavyIonsAnalysis.ZDCAnalysis.QWZDC2018RecHit_cfi")
 process.load("HeavyIonsAnalysis.ZDCAnalysis.zdcanalyzer_cfi")
-process.zdcanalyzer.doZDCRecHit = True
-process.zdcanalyzer.doZDCDigi = False
+process.zdcanalyzer.doZDCRecHit = cms.bool(True)
+process.zdcanalyzer.doZDCDigi = cms.bool(False)
 process.zdcanalyzer.zdcRecHitSrc = cms.InputTag("QWzdcreco")
-process.zdcanalyzer.calZDCDigi = False
+process.zdcanalyzer.calZDCDigi = cms.bool(False)
 
 ###############################################################################
-# Unsubtracted PF Jet Clustering for R = 0.2, 0.4, and 0.6
+# Clean Unsubtracted PF Jet Clustering for R = 0.2, 0.4, and 0.6 (Data-safe)
 ###############################################################################
-process.load("TrackingTools.TransientTrack.TransientTrackBuilder_cfi")
+from RecoJets.JetProducers.ak4PFJets_cfi import ak4PFJets
+from PhysicsTools.PatAlgos.recoLayer0.jetCorrFactors_cfi import patJetCorrFactors
+from PhysicsTools.PatAlgos.producersLayer1.jetProducer_cfi import patJets
+
 process.load("HeavyIonsAnalysis.JetAnalysis.akCs4PFJetSequence_pponPbPb_data_cff")
-process.load("HeavyIonsAnalysis.JetAnalysis.extraJets_cff")
-from HeavyIonsAnalysis.JetAnalysis.clusterJetsFromMiniAOD_cff import setupPprefJets
 
-# Support both CMSSW_12_5_0 (extraJetsData) and CMSSW_13_2_X (extraJets)
-extraJetsSeq = getattr(process, "extraJetsData", getattr(process, "extraJets", cms.Sequence()))
+
+def setupUnsubtractedUPCJets(tag: str, sequence: cms.Sequence, proc: cms.Process, radius: float, jec_tag: str):
+    """Cluster unsubtracted anti-kT PF jets from packedPFCandidates with Data JECs and zero MC/btag deps."""
+    jets_mod = ak4PFJets.clone(src=cms.InputTag("packedPFCandidates"), rParam=cms.double(radius))
+    setattr(proc, f"{tag}Jets", jets_mod)
+
+    corr_mod = patJetCorrFactors.clone(
+        src=cms.InputTag(f"{tag}Jets"),
+        payload=cms.string(jec_tag),
+        levels=cms.vstring("L2Relative", "L2L3Residual"),
+        useNPV=cms.bool(False),
+        useRho=cms.bool(False),
+    )
+    setattr(proc, f"{tag}patJetCorrFactors", corr_mod)
+
+    pat_mod = patJets.clone(
+        jetSource=cms.InputTag(f"{tag}Jets"),
+        jetCorrFactorsSource=cms.VInputTag(cms.InputTag(f"{tag}patJetCorrFactors")),
+        addGenPartonMatch=cms.bool(False),
+        embedGenPartonMatch=cms.bool(False),
+        addGenJetMatch=cms.bool(False),
+        embedGenJetMatch=cms.bool(False),
+        getJetMCFlavour=cms.bool(False),
+        addJetFlavourInfo=cms.bool(False),
+        addBTagInfo=cms.bool(False),
+        addDiscriminators=cms.bool(False),
+        discriminatorSources=cms.VInputTag(),
+        addTagInfos=cms.bool(False),
+        tagInfoSources=cms.VInputTag(),
+        addAssociatedTracks=cms.bool(False),
+        trackAssociationSource=cms.InputTag(""),
+        addJetCharge=cms.bool(False),
+        embedPFCandidates=cms.bool(False),
+    )
+    setattr(proc, f"{tag}patJets", pat_mod)
+    sequence += getattr(proc, f"{tag}Jets") * getattr(proc, f"{tag}patJetCorrFactors") * getattr(proc, f"{tag}patJets")
+
+
+# Base Data jet analyzer template with b-tagging & CaloJets disabled
+baseUPCJetAnalyzer = process.akCs4PFJetAnalyzer.clone(
+    isMC=cms.untracked.bool(False),
+    fillGenJets=cms.untracked.bool(False),
+    doLegacyBtagging=cms.untracked.bool(False),
+    doCandidateBtagging=cms.untracked.bool(False),
+    useNewBtaggers=cms.untracked.bool(False),
+    doCaloJets=cms.untracked.bool(False),
+    doSubJets=cms.untracked.bool(False),
+    doJetConstituents=cms.untracked.bool(False),
+)
 
 # R = 0.2 (akCs2PF)
 process.jetsR2 = cms.Sequence()
-setupPprefJets("akCs2PF", process.jetsR2, process, isMC=0, radius=0.20, JECTag="AK2PF")
-process.akCs2PFpatJetCorrFactors.levels = ["L2Relative", "L2L3Residual"]
-process.akCs2PFJetAnalyzer = process.akCs4PFJetAnalyzer.clone(
-    jetTag="akCs2PFpatJets",
-    jetName="akCs2PF",
-    doSubJets=False,
-    doJetConstituents=False,
+setupUnsubtractedUPCJets("akCs2PF", process.jetsR2, process, radius=0.20, jec_tag="AK2PF")
+process.akCs2PFJetAnalyzer = baseUPCJetAnalyzer.clone(
+    jetTag=cms.InputTag("akCs2PFpatJets"),
+    jetName=cms.untracked.string("akCs2PF"),
+    rParam=cms.double(0.20),
 )
 
 # R = 0.4 (akCs0PF -> stored in akCs4PFJetAnalyzer/t to match HIN-24-022 skims)
 process.jetsR4 = cms.Sequence()
-setupPprefJets("akCs0PF", process.jetsR4, process, isMC=0, radius=0.40, JECTag="AK4PF")
-process.akCs0PFpatJetCorrFactors.levels = ["L2Relative", "L2L3Residual"]
-process.akCs4PFJetAnalyzer.jetTag = "akCs0PFpatJets"
-process.akCs4PFJetAnalyzer.jetName = "akCs0PF"
-process.akCs4PFJetAnalyzer.doSubJets = False
-process.akCs4PFJetAnalyzer.doJetConstituents = False
+setupUnsubtractedUPCJets("akCs0PF", process.jetsR4, process, radius=0.40, jec_tag="AK4PF")
+process.akCs4PFJetAnalyzer = baseUPCJetAnalyzer.clone(
+    jetTag=cms.InputTag("akCs0PFpatJets"),
+    jetName=cms.untracked.string("akCs0PF"),
+    rParam=cms.double(0.40),
+)
 
 # R = 0.6 (akCs6PF)
 process.jetsR6 = cms.Sequence()
-setupPprefJets("akCs6PF", process.jetsR6, process, isMC=0, radius=0.60, JECTag="AK6PF")
-process.akCs6PFpatJetCorrFactors.levels = ["L2Relative", "L2L3Residual"]
-process.akCs6PFJetAnalyzer = process.akCs4PFJetAnalyzer.clone(
-    jetTag="akCs6PFpatJets",
-    jetName="akCs6PF",
-    doSubJets=False,
-    doJetConstituents=False,
+setupUnsubtractedUPCJets("akCs6PF", process.jetsR6, process, radius=0.60, jec_tag="AK6PF")
+process.akCs6PFJetAnalyzer = baseUPCJetAnalyzer.clone(
+    jetTag=cms.InputTag("akCs6PFpatJets"),
+    jetName=cms.untracked.string("akCs6PF"),
+    rParam=cms.double(0.60),
 )
 
 ###############################################################################
 # Orthogonal Reference Trigger Filter + Inline Loose Dijet Pre-Filter
 ###############################################################################
 import HLTrigger.HLTfilters.hltHighLevel_cfi
+from PhysicsTools.PatAlgos.selectionLayer1.jetSelector_cfi import selectedPatJets
+from PhysicsTools.PatAlgos.selectionLayer1.jetCountFilter_cfi import countPatJets
 
 ReferenceHLTPaths = [
     # Primary unbiased reference (L1_ZeroBias + >= 1 pixel track; completely independent of ECAL & HF)
@@ -241,21 +297,16 @@ if options.includeSignalInFilter:
     ReferenceHLTPaths.append("HLT_HIUPC_SingleEG5_NotMBHF2AND_v*")
 
 process.hltfilter = HLTrigger.HLTfilters.hltHighLevel_cfi.hltHighLevel.clone(
-    HLTPaths=ReferenceHLTPaths,
+    HLTPaths=cms.vstring(*ReferenceHLTPaths),
     andOr=cms.bool(True),   # True = logical OR across paths
     throw=cms.bool(False),  # Never throw if a path version is absent in a subset of runs
 )
 
-# Because P_T > Q_T forces DeltaPhi_12 > 2.21 rad (>> R = 0.6) and anti-kT pT grows monotonically with R,
-# requiring >= 2 R=0.6 PF jets with pT > 12 GeV, |eta| < 3.5 is 100% efficient for offline 30/20 GeV dijets
-# across R = 0.2, 0.4, and 0.6 while rejecting ~99% of jetless UPC events in memory.
-process.looseDijetCandidates = cms.EDFilter(
-    "PATJetSelector",
+process.looseDijetCandidates = selectedPatJets.clone(
     src=cms.InputTag("akCs6PFpatJets"),
     cut=cms.string(f"pt > {options.minJetPt} && abs(eta) < {options.maxJetEta}"),
 )
-process.twoLooseJetsFilter = cms.EDFilter(
-    "PATCandViewCountFilter",
+process.twoLooseJetsFilter = countPatJets.clone(
     src=cms.InputTag("looseDijetCandidates"),
     minNumber=cms.uint32(2),
     maxNumber=cms.uint32(999999),
@@ -264,7 +315,7 @@ process.twoLooseJetsFilter = cms.EDFilter(
 preseq_items = []
 if options.applyTriggerFilter:
     preseq_items.append(process.hltfilter)
-preseq_items.extend([extraJetsSeq, process.jetsR6])
+preseq_items.append(process.jetsR6)
 if options.applyLooseDijetFilter:
     preseq_items.extend([process.looseDijetCandidates, process.twoLooseJetsFilter])
 
