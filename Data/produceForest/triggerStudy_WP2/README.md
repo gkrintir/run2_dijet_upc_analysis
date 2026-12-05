@@ -18,7 +18,7 @@ Inspection of `cmsRun_100.log.tar.gz` (`Run 327173`, `947,345` events read, `0` 
 ## Quick-Start Commands on `lxplus` (EL8 or EL9)
 
 ```bash
-# 1. Build CMSSW_13_2_11 + CmsHI:forest_CMSSW_13_2_X (auto-launches cmssw-el8 on EL9)
+# 1. Build CMSSW_13_2_16 + CmsHI:forest_CMSSW_13_2_X (uses native el9_amd64_gcc* on lxplus9, or cmssw-el8 fallback)
 ./setup_and_submit_wp2_lxplus.sh --setup
 
 # 2. Run a 5,000-event local XRootD smoke test and verify synchronized TTrees + HLT_HIUPC_* branches
