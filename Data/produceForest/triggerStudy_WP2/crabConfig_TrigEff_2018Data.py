@@ -41,7 +41,7 @@ config.JobType.allowUndistributedCMSSW = True
 config.Data.inputDataset = "/HIForward/HIRun2018A-PbPb18_MiniAODv1-v1/MINIAOD"
 config.Data.inputDBS = "global"
 config.Data.splitting = "LumiBased"
-config.Data.unitsPerJob = 25
+config.Data.unitsPerJob = 50
 # Note: verified identical to Golden JSON Cert_326381-327564_HI_PromptReco_Collisions18_JSON.txt for 2018 PbPb (C-68)
 config.Data.lumiMask = (
     "https://cms-service-dqmdc.web.cern.ch/CAF/certification/Collisions18/HI/"
