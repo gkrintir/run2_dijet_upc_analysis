@@ -1,1 +1,11 @@
 *.*~
+__pycache__/
+*.py[cod]
+*.so
+.DS_Store
+*.root
+crab_projects/
+crab_*/
+wp2_cmssw_area/
+wp2_output/
+wp2_results/
