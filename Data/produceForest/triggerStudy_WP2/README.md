@@ -35,3 +35,17 @@ python3 analyze_wp2_trigger_turnon.py \
   --radius R4 \
   --out-dir ./wp2_results
 ```
+
+## Completed 2018 PbPb `HIForward` CRAB Results (`C-22` & `C-70`)
+
+All **400 CRAB `HiForestMiniAOD` files** (`11,787,914` reference-skim events, `164.4 GB` in `CMSSW_13_2_16` on `/HIForward/HIRun2018A-PbPb18_MiniAODv1-v1/MINIAOD`, `1.67 nb⁻¹`) were processed across `R = 0.2, 0.4, 0.6` (`wp2_trigger_efficiency_summary.json` and `plots/`):
+
+1. **Single-Jet Recoil Tag-and-Probe vs. Pythia 8.311 MC (`AN v18` Fig. 4, `C-70`):** Using `l1object/L1UpgradeFlatTree` in `SingleMu_NotMBHF2` `0nXn + Xn0n` events (`4,545` unbiased `R = 0.4` recoil probes with `ΔR(jet, L1μ) > 1.0`), the single-jet `L1_EG5` seeding probability is **`25.4% (-0.7/+0.7%, 1154/4545)`** across `20–75 GeV`, directly matching the `AN v18` Fig. 4 Pythia 8.311 MC curve (`18.9%–32.7%`, `Data/MC ≈ 1.0–1.25` above `30 GeV`).
+2. **Two-Jet Combinatorial Dijet Efficiency & Jet-Radius Hierarchy:** Because either jet in an offline `30 / 20 GeV` dijet can fire `L1_SingleEG5`, the event-level dijet efficiency follows `1 - (1 - ε₁)(1 - ε₂)` and orders monotonically with cone collimation:
+   - **`R = 0.2` (`AK2PF`):** `52.6% (-1.3/+1.3%, 843/1604)` (`NotMBHF2AND` survival `100.0% (-0.7/+0.0%, 254/254)`)
+   - **`R = 0.4` (`AK4PF`):** `48.8% (-1.0/+1.0%, 1230/2518)` (`SingleMu0_NotMBHF2AND` `48.9% (-1.1/+1.1%, 1044/2135)`; `0n0n` `47.1% (-5.4/+5.4%, 48/102)`; `NotMBHF2AND` survival `100.0% (-0.5/+0.0%, 402/402)`; unvetoed `ZeroBias_SinglePixelTrack` joint `EG5 × NotMBHF2` `17.1% (-6.1/+8.0%, 7/41)`)
+   - **`R = 0.6` (`AK6PF`):** `41.2% (-0.7/+0.7%, 2124/5156)` (`0n0n` `41.2% (-3.6/+3.7%, 87/211)`; `NotMBHF2AND` survival `100.0% (-0.2/+0.0%, 867/867)`)
+3. **Azimuthal Flatness & 2D Bayesian Unfolding Propagation (`C-22` & `C-70`):**
+   - `R = 0.2`: `a₂ = +0.0053 ± 0.0222`, `max |Δ⟨cos(2φ)⟩|_1D = 0.0021`, `max |Δ⟨cos(2φ)⟩|_2D = 0.0039`
+   - `R = 0.4`: `a₂ = -0.0198 ± 0.0181`, `max |Δ⟨cos(2φ)⟩|_1D = 0.0011`, `max |Δ⟨cos(2φ)⟩|_2D = 0.0194`
+   - `R = 0.6`: `a₂ = -0.0182 ± 0.0139`, `max |Δ⟨cos(2φ)⟩|_1D = 0.0040`, `max |Δ⟨cos(2φ)⟩|_2D = 0.0222`

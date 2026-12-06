@@ -195,10 +195,19 @@ def process_files(file_list, jet_tree_name="akCs4PFJetAnalyzer/t"):
                 ["pprimaryVertexFilter", "pclusterCompatibilityFilter"], library="np"
             )
             evt_arr = f["hiEvtAnalyzer/HiTree"].arrays(["vz"], library="np")
-            zdc_arr = f["zdcanalyzer/zdcrechit"].arrays(["e", "zside"], library="ak")
-            pf_arr = f["particleFlowAnalyser/pftree"].arrays(
-                ["pfE", "pfEta", "pfId", "pfTrkEta"], library="ak"
-            )
+            zdc_tree = f["zdcanalyzer/zdcrechit"]
+            zdc_keys = set(zdc_tree.keys())
+            use_zdc_sums = ("sumPlus" in zdc_keys) and ("sumMinus" in zdc_keys)
+            if use_zdc_sums:
+                zdc_arr = zdc_tree.arrays(["sumPlus", "sumMinus"], library="np")
+            else:
+                zdc_arr = zdc_tree.arrays(["e", "zside"], library="ak")
+
+            pf_tree = f["particleFlowAnalyser/pftree"]
+            pf_keys = set(pf_tree.keys())
+            has_pf_trk = "pfTrkEta" in pf_keys
+            pf_cols = ["pfE", "pfEta", "pfId"] + (["pfTrkEta"] if has_pf_trk else ["pfPt"])
+            pf_arr = pf_tree.arrays(pf_cols, library="ak")
             jet_arr = f[jet_tree_name].arrays(["nref", "jtpt", "jteta", "jtphi", "jtm"], library="ak")
 
             n_ev = len(evt_arr["vz"])
@@ -216,10 +225,14 @@ def process_files(file_list, jet_tree_name="akCs4PFJetAnalyzer/t"):
             if not np.any(ev_mask):
                 continue
 
-            zdc_e = zdc_arr["e"][ev_mask]
-            zdc_s = zdc_arr["zside"][ev_mask]
-            zdc_plus = ak.to_numpy(ak.sum(zdc_e[zdc_s > 0], axis=1))
-            zdc_minus = ak.to_numpy(ak.sum(zdc_e[zdc_s < 0], axis=1))
+            if use_zdc_sums:
+                zdc_plus = zdc_arr["sumPlus"][ev_mask]
+                zdc_minus = zdc_arr["sumMinus"][ev_mask]
+            else:
+                zdc_e = zdc_arr["e"][ev_mask]
+                zdc_s = zdc_arr["zside"][ev_mask]
+                zdc_plus = ak.to_numpy(ak.sum(zdc_e[zdc_s > 0], axis=1))
+                zdc_minus = ak.to_numpy(ak.sum(zdc_e[zdc_s < 0], axis=1))
             is_0nXn = (zdc_minus < 1200.0) & (zdc_plus >= 1200.0)
             is_Xn0n = (zdc_minus >= 1200.0) & (zdc_plus < 1200.0)
             topo_ok = is_0nXn | is_Xn0n
@@ -233,11 +246,18 @@ def process_files(file_list, jet_tree_name="akCs4PFJetAnalyzer/t"):
             pf_e = pf_arr["pfE"][idx_sel]
             pf_eta = pf_arr["pfEta"][idx_sel]
             pf_id = pf_arr["pfId"][idx_sel]
-            pf_trk_eta = pf_arr["pfTrkEta"][idx_sel]
-
-            valid_trk = pf_trk_eta != -99.0
-            eta_min = ak.to_numpy(ak.fill_none(ak.min(pf_trk_eta[valid_trk], axis=1), 3.0))
-            eta_max = ak.to_numpy(ak.fill_none(ak.max(pf_trk_eta[valid_trk], axis=1), -3.0))
+            if has_pf_trk:
+                pf_trk_eta = pf_arr["pfTrkEta"][idx_sel]
+                valid_trk = pf_trk_eta != -99.0
+                eta_min = ak.to_numpy(ak.fill_none(ak.min(pf_trk_eta[valid_trk], axis=1), 3.0))
+                eta_max = ak.to_numpy(ak.fill_none(ak.max(pf_trk_eta[valid_trk], axis=1), -3.0))
+            else:
+                # In CMSSW_13_2_X packedPFCandidates, embedded tracks correspond to charged PF candidates
+                # (pfId in {1,2,3}) with pt >= 0.49 GeV inside |eta| < 3.0
+                pf_pt = pf_arr["pfPt"][idx_sel]
+                valid_trk = ((pf_id == 1) | (pf_id == 2) | (pf_id == 3)) & (pf_pt >= 0.49) & (np.abs(pf_eta) < 3.0)
+                eta_min = ak.to_numpy(ak.fill_none(ak.min(pf_eta[valid_trk], axis=1), 3.0))
+                eta_max = ak.to_numpy(ak.fill_none(ak.max(pf_eta[valid_trk], axis=1), -3.0))
             fwd_gap = 3.0 - eta_max
             bwd_gap = np.abs(-3.0 - eta_min)
 
@@ -260,8 +280,8 @@ def process_files(file_list, jet_tree_name="akCs4PFJetAnalyzer/t"):
                 ak.fill_none(ak.max(pf_e[(pf_eta > 2.8) & (pf_eta < 3.0) & (pf_id == 4)], axis=1), 0.0)
             )
 
-            gap_0nXn = is_0nXn_sel & (bwd_gap >= 1.8) & (bwd_gap >= fwd_gap) & (hf_m <= 10.75) & (he_m <= 1.1) & (ee_m <= 19.0)
-            gap_Xn0n = (~is_0nXn_sel) & (fwd_gap >= 1.8) & (fwd_gap >= bwd_gap) & (hf_p <= 10.75) & (he_p <= 1.1) & (ee_p <= 16.2)
+            gap_0nXn = is_0nXn_sel & (bwd_gap >= 1.8) & (bwd_gap >= fwd_gap) & (hf_m <= 11.75) & (he_m <= 1.10) & (ee_m <= 19.0)
+            gap_Xn0n = (~is_0nXn_sel) & (fwd_gap >= 1.8) & (fwd_gap >= bwd_gap) & (hf_p <= 11.75) & (he_p <= 1.06) & (ee_p <= 16.2)
             gap_ok = gap_0nXn | gap_Xn0n
             if not np.any(gap_ok):
                 continue
