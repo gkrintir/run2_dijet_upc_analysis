@@ -117,12 +117,14 @@ def merge_same_slice_chunks(json_paths: list[str]) -> dict:
         r_parts = [p["radii"][rad] for p in parts]
         rb = {"R": r_parts[0]["R"]}
         scalar_keys = [
-            "n_gen_fid", "n_gen_fid_w2", "n_gen_preveto", "n_gen_pt3_vetoed",
+            "n_gen_fid", "n_gen_fid_w2", "n_gen_fid_0n", "n_gen_fid_0n_w2",
+            "n_gen_preveto", "n_gen_pt3_vetoed",
             "n_gen_direct", "n_gen_resolved", "n_reco_pass", "n_reco_pass_w2",
             "n_reco_from_pthat_10_12p5", "n_reco_from_pthat_ge_12p5", "n_gen_from_pthat_10_12p5",
         ]
         for sk in scalar_keys:
-            rb[sk] = float(sum(rp[sk] for rp in r_parts))
+            if sk in r_parts[0]:
+                rb[sk] = float(sum(rp[sk] for rp in r_parts))
 
         for k in r_parts[0].keys():
             if k.startswith("h_"):

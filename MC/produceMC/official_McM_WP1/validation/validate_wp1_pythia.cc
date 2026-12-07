@@ -52,6 +52,16 @@ static inline double wrap_dphi(double dphi) {
   return dphi;
 }
 
+// Exact ATLAS 0n no-breakup probability fit in ln(z_gamma) from arXiv:2409.11060 Fig. 15
+// (Phys. Rev. D 111 (2025) 052006), matching Sherpa cms2026 README lines 64-67:
+// z_gamma = (m_jj / sqrt(s_NN)) * exp(-rap_prime), since rap_prime = -y_jj for +z photon.
+static inline double atlas_0n_survival_weight(double mjj, double rap_prime) {
+  const double z_gam = std::clamp((mjj / 5020.0) * std::exp(-rap_prime), 1e-6, 0.5);
+  const double lnz = std::log(z_gam);
+  const double f = -0.01230043 * lnz * lnz - 0.25008621 * lnz - 0.41805221;
+  return std::clamp(f, 0.0, 1.0);
+}
+
 struct DijetVars {
   bool valid = false;
   double qt = 0.0;
@@ -249,6 +259,8 @@ struct RadiusBundle {
 
   double n_gen_fid = 0.0;
   double n_gen_fid_w2 = 0.0;
+  double n_gen_fid_0n = 0.0;
+  double n_gen_fid_0n_w2 = 0.0;
   double n_gen_preveto = 0.0;
   double n_gen_pt3_vetoed = 0.0;
   double n_gen_direct = 0.0;
@@ -266,7 +278,24 @@ struct RadiusBundle {
   Hist1D h_gen_xgamma_obs, h_gen_xgamma_true, h_gen_log10xpb;
   Hist1D h_reco_qt, h_reco_rap10, h_reco_pt1, h_reco_pt2;
 
+  // Sherpa cms2026 exact-binning kinematic & 0n-weighted histograms
+  Hist1D h_gen_qt20, h_gen_qt20_0n;
+  Hist1D h_gen_pt30, h_gen_pt30_0n;
+  Hist1D h_gen_mjj_sh, h_gen_mjj_sh_0n;
+  Hist1D h_gen_yjj_sh, h_gen_yjj_sh_0n;
+
+  // Azimuthal correlation DeltaPhi_{Q_T, P_T}, cos(2phi), cos(4phi) & dijet DeltaPhi_{12}
+  Hist1D h_gen_phi12, h_gen_phi12_0n, h_reco_phi12;
+  Hist1D h_gen_phi24, h_gen_phi24_0n, h_reco_phi24;
+  Hist1D h_gen_phi12_qt_lo, h_gen_phi12_qt_hi;
+  Hist1D h_gen_abs_phi12;
+  Hist1D h_gen_cos2phi20, h_gen_cos2phi20_0n, h_reco_cos2phi20;
+  Hist1D h_gen_cos4phi20, h_gen_cos4phi20_0n, h_reco_cos4phi20;
+  Hist1D h_gen_dphi12_tail, h_gen_dphi12_tail_0n, h_reco_dphi12_tail;
+  Hist1D h_gen_dphi12_noptqt, h_reco_dphi12_noptqt;
+
   MomentProfile1D prof_gen_qt5, prof_gen_qt6, prof_gen_rap0, prof_gen_rap1;
+  MomentProfile1D prof_gen_qt8, prof_gen_qt8_0n, prof_gen_qt5_0n;
   MomentProfile1D prof_gen_qt5_direct, prof_gen_qt5_resolved;
   MomentProfile1D prof_reco_qt5, prof_reco_pthat_low_qt5;
 
@@ -274,12 +303,14 @@ struct RadiusBundle {
   Response2D resp_rap0_phi12;
   Response2D resp_rap1_phi12;
   Response2D resp_qt6_cos20;
+  Response2D resp_qt8_cos20;
 
   void init(double r_in, const std::string& lbl) {
     R = r_in;
     label = lbl;
     std::vector<double> qt5 = {0.0, 8.0, 16.0, 24.0, 32.0, 40.0};
     std::vector<double> qt6 = {0.0, 4.0, 8.0, 16.0, 24.0, 32.0, 40.0};
+    std::vector<double> qt8 = {0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0};
     std::vector<double> rap5 = {-2.5, 0.0, 0.5, 1.0, 1.5, 2.5};
     std::vector<double> phi12(13), cos20(21);
     for (int i = 0; i <= 12; ++i) phi12[i] = -M_PI + 2.0 * M_PI * double(i) / 12.0;
@@ -306,8 +337,41 @@ struct RadiusBundle {
     h_reco_pt1 = Hist1D(40, 20.0, 100.0);
     h_reco_pt2 = Hist1D(40, 15.0, 95.0);
 
+    h_gen_qt20 = Hist1D(20, 0.0, 40.0);
+    h_gen_qt20_0n = Hist1D(20, 0.0, 40.0);
+    h_gen_pt30 = Hist1D(30, 25.0, 85.0);
+    h_gen_pt30_0n = Hist1D(30, 25.0, 85.0);
+    h_gen_mjj_sh = Hist1D(40, 50.0, 450.0);
+    h_gen_mjj_sh_0n = Hist1D(40, 50.0, 450.0);
+    h_gen_yjj_sh = Hist1D(24, -3.0, 3.0);
+    h_gen_yjj_sh_0n = Hist1D(24, -3.0, 3.0);
+
+    h_gen_phi12 = Hist1D(12, -M_PI, M_PI);
+    h_gen_phi12_0n = Hist1D(12, -M_PI, M_PI);
+    h_reco_phi12 = Hist1D(12, -M_PI, M_PI);
+    h_gen_phi24 = Hist1D(24, -M_PI, M_PI);
+    h_gen_phi24_0n = Hist1D(24, -M_PI, M_PI);
+    h_reco_phi24 = Hist1D(24, -M_PI, M_PI);
+    h_gen_phi12_qt_lo = Hist1D(12, -M_PI, M_PI);
+    h_gen_phi12_qt_hi = Hist1D(12, -M_PI, M_PI);
+    h_gen_abs_phi12 = Hist1D(12, 0.0, M_PI);
+    h_gen_cos2phi20 = Hist1D(20, -1.0, 1.0);
+    h_gen_cos2phi20_0n = Hist1D(20, -1.0, 1.0);
+    h_reco_cos2phi20 = Hist1D(20, -1.0, 1.0);
+    h_gen_cos4phi20 = Hist1D(20, -1.0, 1.0);
+    h_gen_cos4phi20_0n = Hist1D(20, -1.0, 1.0);
+    h_reco_cos4phi20 = Hist1D(20, -1.0, 1.0);
+    h_gen_dphi12_tail = Hist1D(30, 2.0, M_PI);
+    h_gen_dphi12_tail_0n = Hist1D(30, 2.0, M_PI);
+    h_reco_dphi12_tail = Hist1D(30, 2.0, M_PI);
+    h_gen_dphi12_noptqt = Hist1D(32, 0.0, M_PI);
+    h_reco_dphi12_noptqt = Hist1D(32, 0.0, M_PI);
+
     prof_gen_qt5 = MomentProfile1D(qt5);
     prof_gen_qt6 = MomentProfile1D(qt6);
+    prof_gen_qt8 = MomentProfile1D(qt8);
+    prof_gen_qt8_0n = MomentProfile1D(qt8);
+    prof_gen_qt5_0n = MomentProfile1D(qt5);
     prof_gen_rap0 = MomentProfile1D(rap5);
     prof_gen_rap1 = MomentProfile1D(rap5);
     prof_gen_qt5_direct = MomentProfile1D(qt5);
@@ -319,6 +383,7 @@ struct RadiusBundle {
     resp_rap0_phi12 = Response2D(rap5, phi12);
     resp_rap1_phi12 = Response2D(rap5, phi12);
     resp_qt6_cos20 = Response2D(qt6, cos20);
+    resp_qt8_cos20 = Response2D(qt8, cos20);
   }
 };
 
@@ -839,8 +904,12 @@ int main(int argc, char* argv[]) {
 
       if (ngen >= 2) {
         dv_g = compute_dijet(gpt1, geta1, gphi1, gm1, gpt2, geta2, gphi2, gm2, sign_flip, photon_dir_sign);
-        base_gen = (std::abs(geta1) < 3.0) && (std::abs(geta2) < 3.0)
-                   && (gpt1 > 30.0) && (gpt2 > 20.0) && (dv_g.pt > dv_g.qt);
+        const bool kin_gen_12 = (std::abs(geta1) < 3.0) && (std::abs(geta2) < 3.0)
+                                && (gpt1 > 30.0) && (gpt2 > 20.0);
+        if (kin_gen_12 && gpt3 < 20.0) {
+          b.h_gen_dphi12_noptqt.fill(dv_g.dphi12, w);
+        }
+        base_gen = kin_gen_12 && (dv_g.pt > dv_g.qt);
         if (base_gen && dv_g.qt < 40.0) {
           b.n_gen_preveto += w;
           b.h_gen_pt3_pre.fill(gpt3, w);
@@ -889,14 +958,22 @@ int main(int argc, char* argv[]) {
         const auto& jB = swap12 ? rjets[0] : rjets[1];
         dv_r = compute_dijet(jA.pt, jA.eta, jA.phi, jA.m, jB.pt, jB.eta, jB.phi, jB.m, sign_flip, photon_dir_sign);
 
-        pass_reco = (std::abs(reta1_s) < 3.0) && (std::abs(reta2_s) < 3.0)
-                    && (rpt1_s > 30.0) && (rpt2_s > 20.0) && (rpt3_s < 20.0)
-                    && (dv_r.pt > dv_r.qt) && (dv_r.qt < 40.0);
+        const bool kin_reco_12 = (std::abs(reta1_s) < 3.0) && (std::abs(reta2_s) < 3.0)
+                                 && (rpt1_s > 30.0) && (rpt2_s > 20.0) && (rpt3_s < 20.0);
+        if (kin_reco_12) {
+          b.h_reco_dphi12_noptqt.fill(dv_r.dphi12, w);
+        }
+        pass_reco = kin_reco_12 && (dv_r.pt > dv_r.qt) && (dv_r.qt < 40.0);
       }
 
       if (pass_gen_clean) {
+        const double p_0n = atlas_0n_survival_weight(dv_g.mjj, dv_g.rap_prime);
+        const double w_0n = w * p_0n;
+
         b.n_gen_fid += w;
         b.n_gen_fid_w2 += w * w;
+        b.n_gen_fid_0n += w_0n;
+        b.n_gen_fid_0n_w2 += w_0n * w_0n;
         if (pthat < 12.5) b.n_gen_from_pthat_10_12p5 += w;
         if (x_gamma_obs >= 0.8) b.n_gen_direct += w;
         else b.n_gen_resolved += w;
@@ -915,8 +992,34 @@ int main(int argc, char* argv[]) {
         b.h_gen_xgamma_true.fill(x_gam_partonic, w);
         if (x_beam_pb > 0.0) b.h_gen_log10xpb.fill(std::log10(x_beam_pb), w);
 
+        b.h_gen_qt20.fill(dv_g.qt, w);
+        b.h_gen_qt20_0n.fill(dv_g.qt, w_0n);
+        b.h_gen_pt30.fill(dv_g.pt, w);
+        b.h_gen_pt30_0n.fill(dv_g.pt, w_0n);
+        b.h_gen_mjj_sh.fill(dv_g.mjj, w);
+        b.h_gen_mjj_sh_0n.fill(dv_g.mjj, w_0n);
+        b.h_gen_yjj_sh.fill(-dv_g.rap_prime, w);
+        b.h_gen_yjj_sh_0n.fill(-dv_g.rap_prime, w_0n);
+
+        b.h_gen_phi12.fill(dv_g.phi, w);
+        b.h_gen_phi12_0n.fill(dv_g.phi, w_0n);
+        b.h_gen_phi24.fill(dv_g.phi, w);
+        b.h_gen_phi24_0n.fill(dv_g.phi, w_0n);
+        if (dv_g.qt < 16.0) b.h_gen_phi12_qt_lo.fill(dv_g.phi, w);
+        else b.h_gen_phi12_qt_hi.fill(dv_g.phi, w);
+        b.h_gen_abs_phi12.fill(std::abs(dv_g.phi), w);
+        b.h_gen_cos2phi20.fill(dv_g.cos2phi, w);
+        b.h_gen_cos2phi20_0n.fill(dv_g.cos2phi, w_0n);
+        b.h_gen_cos4phi20.fill(dv_g.cos4phi, w);
+        b.h_gen_cos4phi20_0n.fill(dv_g.cos4phi, w_0n);
+        b.h_gen_dphi12_tail.fill(dv_g.dphi12, w);
+        b.h_gen_dphi12_tail_0n.fill(dv_g.dphi12, w_0n);
+
         b.prof_gen_qt5.fill(dv_g.qt, dv_g.cos2phi, dv_g.cos4phi, w);
         b.prof_gen_qt6.fill(dv_g.qt, dv_g.cos2phi, dv_g.cos4phi, w);
+        b.prof_gen_qt8.fill(dv_g.qt, dv_g.cos2phi, dv_g.cos4phi, w);
+        b.prof_gen_qt8_0n.fill(dv_g.qt, dv_g.cos2phi, dv_g.cos4phi, w_0n);
+        b.prof_gen_qt5_0n.fill(dv_g.qt, dv_g.cos2phi, dv_g.cos4phi, w_0n);
         if (dv_g.qt > 0.0 && dv_g.qt < 12.0) b.prof_gen_rap0.fill(dv_g.rap_prime, dv_g.cos2phi, dv_g.cos4phi, w);
         if (dv_g.qt >= 12.0 && dv_g.qt < 40.0) b.prof_gen_rap1.fill(dv_g.rap_prime, dv_g.cos2phi, dv_g.cos4phi, w);
 
@@ -938,12 +1041,18 @@ int main(int argc, char* argv[]) {
         b.h_reco_rap10.fill(dv_r.rap_prime, w);
         b.h_reco_pt1.fill(rjets[0].pt, w);
         b.h_reco_pt2.fill(rjets[1].pt, w);
+        b.h_reco_phi12.fill(dv_r.phi, w);
+        b.h_reco_phi24.fill(dv_r.phi, w);
+        b.h_reco_cos2phi20.fill(dv_r.cos2phi, w);
+        b.h_reco_cos4phi20.fill(dv_r.cos4phi, w);
+        b.h_reco_dphi12_tail.fill(dv_r.dphi12, w);
         b.prof_reco_qt5.fill(dv_r.qt, dv_r.cos2phi, dv_r.cos4phi, w);
       }
 
       if (pass_gen_clean || pass_reco) {
         b.resp_qt5_phi12.fill(pass_gen_clean, dv_g.qt, dv_g.phi, pass_reco, dv_r.qt, dv_r.phi, w);
         b.resp_qt6_cos20.fill(pass_gen_clean, dv_g.qt, dv_g.cos2phi, pass_reco, dv_r.qt, dv_r.cos2phi, w);
+        b.resp_qt8_cos20.fill(pass_gen_clean, dv_g.qt, dv_g.cos2phi, pass_reco, dv_r.qt, dv_r.cos2phi, w);
 
         bool pg_rap0 = pass_gen_clean && (dv_g.qt > 0.0 && dv_g.qt < 12.0);
         bool pr_rap0 = pass_reco && (dv_r.qt > 0.0 && dv_r.qt < 12.0);
@@ -1004,6 +1113,8 @@ int main(int argc, char* argv[]) {
     ofs << "      \"R\": " << b.R << ",\n";
     ofs << "      \"n_gen_fid\": " << std::setprecision(12) << b.n_gen_fid << ",\n";
     ofs << "      \"n_gen_fid_w2\": " << std::setprecision(12) << b.n_gen_fid_w2 << ",\n";
+    ofs << "      \"n_gen_fid_0n\": " << std::setprecision(12) << b.n_gen_fid_0n << ",\n";
+    ofs << "      \"n_gen_fid_0n_w2\": " << std::setprecision(12) << b.n_gen_fid_0n_w2 << ",\n";
     ofs << "      \"n_gen_preveto\": " << std::setprecision(12) << b.n_gen_preveto << ",\n";
     ofs << "      \"n_gen_pt3_vetoed\": " << std::setprecision(12) << b.n_gen_pt3_vetoed << ",\n";
     ofs << "      \"n_gen_direct\": " << std::setprecision(12) << b.n_gen_direct << ",\n";
@@ -1034,8 +1145,41 @@ int main(int argc, char* argv[]) {
     ofs << "      "; write_hist1d(ofs, "h_reco_pt1", b.h_reco_pt1); ofs << ",\n";
     ofs << "      "; write_hist1d(ofs, "h_reco_pt2", b.h_reco_pt2); ofs << ",\n";
 
+    ofs << "      "; write_hist1d(ofs, "h_gen_qt20", b.h_gen_qt20); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_qt20_0n", b.h_gen_qt20_0n); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_pt30", b.h_gen_pt30); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_pt30_0n", b.h_gen_pt30_0n); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_mjj_sh", b.h_gen_mjj_sh); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_mjj_sh_0n", b.h_gen_mjj_sh_0n); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_yjj_sh", b.h_gen_yjj_sh); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_yjj_sh_0n", b.h_gen_yjj_sh_0n); ofs << ",\n";
+
+    ofs << "      "; write_hist1d(ofs, "h_gen_phi12", b.h_gen_phi12); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_phi12_0n", b.h_gen_phi12_0n); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_reco_phi12", b.h_reco_phi12); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_phi24", b.h_gen_phi24); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_phi24_0n", b.h_gen_phi24_0n); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_reco_phi24", b.h_reco_phi24); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_phi12_qt_lo", b.h_gen_phi12_qt_lo); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_phi12_qt_hi", b.h_gen_phi12_qt_hi); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_abs_phi12", b.h_gen_abs_phi12); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_cos2phi20", b.h_gen_cos2phi20); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_cos2phi20_0n", b.h_gen_cos2phi20_0n); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_reco_cos2phi20", b.h_reco_cos2phi20); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_cos4phi20", b.h_gen_cos4phi20); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_cos4phi20_0n", b.h_gen_cos4phi20_0n); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_reco_cos4phi20", b.h_reco_cos4phi20); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_dphi12_tail", b.h_gen_dphi12_tail); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_dphi12_tail_0n", b.h_gen_dphi12_tail_0n); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_reco_dphi12_tail", b.h_reco_dphi12_tail); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_gen_dphi12_noptqt", b.h_gen_dphi12_noptqt); ofs << ",\n";
+    ofs << "      "; write_hist1d(ofs, "h_reco_dphi12_noptqt", b.h_reco_dphi12_noptqt); ofs << ",\n";
+
     ofs << "      "; write_prof(ofs, "prof_gen_qt5", b.prof_gen_qt5); ofs << ",\n";
     ofs << "      "; write_prof(ofs, "prof_gen_qt6", b.prof_gen_qt6); ofs << ",\n";
+    ofs << "      "; write_prof(ofs, "prof_gen_qt8", b.prof_gen_qt8); ofs << ",\n";
+    ofs << "      "; write_prof(ofs, "prof_gen_qt8_0n", b.prof_gen_qt8_0n); ofs << ",\n";
+    ofs << "      "; write_prof(ofs, "prof_gen_qt5_0n", b.prof_gen_qt5_0n); ofs << ",\n";
     ofs << "      "; write_prof(ofs, "prof_gen_rap0", b.prof_gen_rap0); ofs << ",\n";
     ofs << "      "; write_prof(ofs, "prof_gen_rap1", b.prof_gen_rap1); ofs << ",\n";
     ofs << "      "; write_prof(ofs, "prof_gen_qt5_direct", b.prof_gen_qt5_direct); ofs << ",\n";
@@ -1046,7 +1190,8 @@ int main(int argc, char* argv[]) {
     ofs << "      "; write_resp2d(ofs, "resp_qt5_phi12", b.resp_qt5_phi12); ofs << ",\n";
     ofs << "      "; write_resp2d(ofs, "resp_rap0_phi12", b.resp_rap0_phi12); ofs << ",\n";
     ofs << "      "; write_resp2d(ofs, "resp_rap1_phi12", b.resp_rap1_phi12); ofs << ",\n";
-    ofs << "      "; write_resp2d(ofs, "resp_qt6_cos20", b.resp_qt6_cos20); ofs << "\n";
+    ofs << "      "; write_resp2d(ofs, "resp_qt6_cos20", b.resp_qt6_cos20); ofs << ",\n";
+    ofs << "      "; write_resp2d(ofs, "resp_qt8_cos20", b.resp_qt8_cos20); ofs << "\n";
     ofs << "    }";
   }
   ofs << "\n  }\n}\n";
