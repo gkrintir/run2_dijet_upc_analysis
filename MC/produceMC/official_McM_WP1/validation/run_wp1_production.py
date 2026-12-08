@@ -117,12 +117,15 @@ def merge_same_slice_chunks(json_paths: list[str]) -> dict:
         r_parts = [p["radii"][rad] for p in parts]
         rb = {"R": r_parts[0]["R"]}
         scalar_keys = [
-            "n_gen_fid", "n_gen_fid_w2", "n_gen_preveto", "n_gen_pt3_vetoed",
+            "n_gen_fid", "n_gen_fid_w2", "n_gen_fid_0n", "n_gen_fid_0n_w2",
+            "n_gen_preveto", "n_gen_pt3_vetoed",
             "n_gen_direct", "n_gen_resolved", "n_reco_pass", "n_reco_pass_w2",
+            "n_reco0n0n_pass", "n_reco0n0n_pass_w2",
             "n_reco_from_pthat_10_12p5", "n_reco_from_pthat_ge_12p5", "n_gen_from_pthat_10_12p5",
         ]
         for sk in scalar_keys:
-            rb[sk] = float(sum(rp[sk] for rp in r_parts))
+            if sk in r_parts[0]:
+                rb[sk] = float(sum(rp[sk] for rp in r_parts))
 
         for k in r_parts[0].keys():
             if k.startswith("h_"):
@@ -347,6 +350,36 @@ def main():
             (20.0, 30.0,  5_000, 1),
             (30.0, -1.0,  9_000, 1),
         ], 19500),
+        ("wp1_gammapomeron_pb_B200", [
+            (10.0, 19.0,   400, 1),
+            (19.0, 27.0,   500, 1),
+            (27.0, 37.0,   700, 2),
+            (37.0, -1.0,   200, 1),
+        ], 21000),
+        ("wp1_gammapomeron_pb_B165", [
+            (10.0, 19.0,   200, 1),
+            (19.0, 27.0,   250, 1),
+            (27.0, -1.0,   220, 1),
+        ], 22000),
+        ("wp1_gammapomeron_pb_B270", [
+            (10.0, 19.0,   180, 1),
+            (19.0, 27.0,   200, 1),
+            (27.0, -1.0,   200, 1),
+        ], 23000),
+        ("wp1_gammapomeron_proton_B5p5", [
+            (10.0, 19.0,   800, 1),
+            (19.0, 27.0, 1_000, 1),
+            (27.0, 37.0, 1_400, 1),
+            (37.0, -1.0, 1_000, 1),
+        ], 24000),
+        ("wp1_peripheral_ct18anlo", [
+            (10.0, 12.5, 10_000, 1),
+            (12.5, 19.0,  6_000, 1),
+            (19.0, 27.0,  8_000, 1),
+            (27.0, 37.0, 12_000, 2),
+            (37.0, 50.0,  7_000, 1),
+            (50.0, -1.0,  7_000, 1),
+        ], 25000),
     ]
 
     only_set = {x.strip() for x in args.only_modes.split(",") if x.strip()}
@@ -382,7 +415,7 @@ def main():
         mode_slice_chunks[mode] = []
         s_counter = 0
         for islice, (pmin, pmax, base_ev, n_chunks) in enumerate(slices):
-            tot_ev = max(int(round(base_ev * args.scale)), n_chunks * 500)
+            tot_ev = max(int(round(base_ev * args.scale)), n_chunks * 100)
             ev_per_chunk = tot_ev // n_chunks
             pmax_tag = "inf" if pmax < 0 else f"{pmax:g}"
             slice_files = []

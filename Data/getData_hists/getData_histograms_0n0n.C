@@ -497,8 +497,10 @@ void getData_histograms_0n0n()
       jet2.SetPtEtaPhiM(jetPt[1],jetEta[1],jetPhi[1],jetM[1]);
       float dijetRap = (jet1+jet2).Rapidity();
    
-      if (ZDC_minus<1200) rapPrime = dijetRap*(1);
-      if (ZDC_minus>=1200) rapPrime = dijetRap*(-1);
+      // In 0n0n events both ZDC_minus < 1200 and ZDC_plus < 1200 hold; the photon-gap hemisphere
+      // is inferred below (lines 522-539) as opposite sign(dijetRap), so oriented rapPrime = |dijetRap|
+      // (cf. ATLAS 0n0n UPC jet methodology, arXiv:2604.24435 Sec. 4.2 Eq. 5).
+      rapPrime = fabs(dijetRap);
       // 5pi/6 cut
       float dPhi=fabs(jet1.DeltaPhi(jet2));
       if (dPhiCut)
