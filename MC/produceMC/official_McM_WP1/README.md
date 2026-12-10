@@ -57,6 +57,7 @@ cmsDriver.py Configuration/GenProduction/python/Pythia8_GammaPb_5p02TeV_TuneCP5_
 
 All generator validation code, JSON summaries, and publication figures are located in `validation/` and `plots/`:
 - `validation/validate_wp1_pythia.cc`: C++17 `Pythia 8.311` + `LHAPDF 6.5.2` + `FastJet` (`R = 0.2, 0.4, 0.6`) accumulator.
+- `validation/compute_atlas_cms_bridge.cc`: C++17 `Pythia 8.311` + `FastJet` ATLAS-to-CMS fiducial phase-space bridge and 1D `R = 0.4` kinematic migration-matrix generator (`P_T`, `m_jj`, `y'`, `|y_jj|`, `z_γ`, `x_+`) producing `Reanalysis_WP3_and_Fixes/data/atlas_cms_phase_space_bridge.json`.
 - `validation/run_wp1_production.py`: Multi-worker runner with MPI table caching and exact cross-section-weighted unweighted $\hat{p}_{\text{T}}$-slice merging (`[10, 12.5), [12.5, 19), [19, 27), [27, 37), [37, 50), [50, \infty)` GeV).
 - `validation/evaluate_wp1_validation_and_plots.py` & `validation/wp1_fragment_validation_summary.json`: Computes kinematic spectra, ablation tables, Data–MC $\chi^2/\text{ndf}$, and end-to-end 2D Bayesian unfolding shifts.
 

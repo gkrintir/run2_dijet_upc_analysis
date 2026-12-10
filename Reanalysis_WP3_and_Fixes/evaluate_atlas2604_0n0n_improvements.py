@@ -177,7 +177,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--sim-dir",
-        default="/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/ea95ead7-5319-4fa7-9f7a-9adde08142f6/scratch/wp1_sim_atlas2604",
+        default=str(_HERE.parent / "MC" / "produceMC" / "official_McM_WP1" / "validation" / "sim_out"),
     )
     ap.add_argument("--pub-dir", default="/home/antigravity/handover/public_rootFiles")
     ap.add_argument("--data-dir", default=str(_HERE / "data"))
