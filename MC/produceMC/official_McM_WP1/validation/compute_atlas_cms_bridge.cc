@@ -51,12 +51,46 @@ static inline double atlas_0n_survival_weight(double mjj, double rap_prime) {
   return std::clamp(f, 0.0, 1.0);
 }
 
-static inline double atlas_0n0n_mutual_emd_weight(double mjj, double rap_prime) {
+// Legacy PR #7 analytic Pade approximation retained for direct before/after comparison
+static inline double atlas_0n0n_mutual_emd_weight_pade_old(double mjj, double rap_prime) {
   const double f_nobu_0nxn = atlas_0n_survival_weight(mjj, rap_prime);
   const double f_emd_0nxn = 1.0 - f_nobu_0nxn;
   const double f_emd_corr = f_emd_0nxn / (1.0 + 0.55 * f_emd_0nxn);
   const double f_emd_periph = 0.78 * f_emd_corr;
   return std::clamp(1.0 - 2.0 * f_emd_periph, 0.02, 1.0);
+}
+
+// Exact ATLAS arXiv:2604.24435 Appendix A (Eqs. 11-13, Fig. 12-13; Ben Gilbert UPC 2026 Slides 23 & 38)
+// mutual-EMD calibration:
+//   c_EMD^m(f) = a - b * f, with
+//     mode 0 (ATLAS nominal average): a = 1.402198, b = 0.896498
+//     mode 1 (gamma+gamma -> l+l- linear fit): a = 1.397657, b = 1.160074
+//     mode 2 (Starlight + Pythia theory):      a = 1.406738, b = 0.632922
+//   Peripheral impact-parameter ratio from ATLAS Fig. 12:
+//     R_periph(z_-) = f_EMD^{gamma,0n0n}(z_-) / f_EMD^{gamma,corr(0nXn)}(z_-)
+//                   = clamp(1.112508 + 0.054088 * ln(z_-), 0.68, 0.90)
+//   Self-consistent quadratic solution:
+//     f = (a - sqrt(a^2 - 4*b*R_periph*f_emd_0nxn)) / (2*b)
+//   Exact two-nucleus non-breakup probability from p_0n0n + p_0nXn + p_XnXn = 1 & Eqs. (12)-(13):
+//     P_0n0n^{same-evt}(z_-) = (1 - f) * (1 - c_EMD^m(f) * f)
+static inline double atlas_0n0n_mutual_emd_weight_exact(double mjj, double rap_prime, int cmode = 0, double* f_out = nullptr) {
+  const double z_gam = std::clamp((mjj / 5020.0) * std::exp(-rap_prime), 1e-6, 0.5);
+  const double f_nobu_0nxn = atlas_0n_survival_weight(mjj, rap_prime);
+  const double f_emd_0nxn = 1.0 - f_nobu_0nxn;
+  const double r_periph = std::clamp(1.112508 + 0.054088 * std::log(z_gam), 0.68, 0.90);
+  double a = 1.402198, b = 0.896498;
+  if (cmode == 1) { a = 1.397657; b = 1.160074; }
+  else if (cmode == 2) { a = 1.406738; b = 0.632922; }
+  const double disc = std::max(a * a - 4.0 * b * r_periph * f_emd_0nxn, 0.0);
+  const double f = std::clamp((a - std::sqrt(disc)) / (2.0 * b), 0.0, 0.95);
+  if (f_out) *f_out = f;
+  const double c_m = a - b * f;
+  const double p_0n0n = (1.0 - f) * std::max(1.0 - c_m * f, 0.02);
+  return std::clamp(p_0n0n, 0.02, 1.0);
+}
+
+static inline double atlas_0n0n_mutual_emd_weight(double mjj, double rap_prime) {
+  return atlas_0n0n_mutual_emd_weight_exact(mjj, rap_prime, 0, nullptr);
 }
 
 static double jer_sf_ul18(double eta) {
@@ -92,7 +126,7 @@ static void smear_jet_pbpb18(
 }
 
 struct KinVars {
-  double qt = 0.0, pt = 0.0, mjj = 0.0, rap_prime = 0.0, absy = 0.0, z_gam = 0.0, x_plus = 0.0;
+  double qt = 0.0, pt = 0.0, mjj = 0.0, rap_prime = 0.0, absy = 0.0, z_gam = 0.0, x_plus = 0.0, cos2phi = 0.0;
 };
 
 static KinVars eval_dijet(double pt1, double eta1, double phi1, double m1,
@@ -106,6 +140,10 @@ static KinVars eval_dijet(double pt1, double eta1, double phi1, double m1,
   const double px = 0.5 * (px1 - px2), py = 0.5 * (py1 - py2);
   k.qt = std::hypot(qx, qy);
   k.pt = std::hypot(px, py);
+  if (k.qt > 1e-9 && k.pt > 1e-9) {
+    const double c1 = (qx * px + qy * py) / (k.qt * k.pt);
+    k.cos2phi = 2.0 * c1 * c1 - 1.0;
+  }
   const double etot = e1 + e2, pztot = pz1 + pz2;
   k.mjj = std::sqrt(std::max(etot*etot - qx*qx - qy*qy - pztot*pztot, 0.0));
   const double y_jj = 0.5 * std::log(std::max(etot + pztot, 1e-9) / std::max(etot - pztot, 1e-9));
@@ -296,6 +334,7 @@ int main(int argc, char* argv[]) {
   std::vector<double> e_pt8 = {26.0, 30.0, 34.0, 38.0, 42.0, 48.0, 56.0, 66.0, 78.0};
   std::vector<double> e_mjj8 = {51.0, 60.0, 69.0, 78.0, 90.0, 102.0, 117.0, 132.0, 150.0};
   std::vector<double> e_rap10 = {-2.5, -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5};
+  std::vector<double> e_rap5_cms = {-2.4, 0.0, 0.5, 1.0, 1.5, 2.4};
   std::vector<double> e_absy6 = {0.0, 0.25, 0.50, 0.75, 1.00, 1.25, 1.50};
   std::vector<double> e_absy8 = {0.0, 0.25, 0.50, 0.75, 1.00, 1.25, 1.50, 2.00, 2.50};
   std::vector<double> e_absy18(19);
@@ -304,6 +343,9 @@ int main(int argc, char* argv[]) {
   std::vector<double> e_xplus_atlas8 = {0.030, 0.05477, 0.100, 0.13459, 0.18114, 0.2438, 0.32813, 0.44163, 0.800};
   std::vector<double> e_zg_reco5 = {0.001, 0.002, 0.004, 0.008, 0.015, 0.027};
   std::vector<double> e_zg_atlas6 = {0.00068219, 0.00125992, 0.00232692, 0.00429753, 0.00793701, 0.0146587, 0.0270727};
+  std::vector<double> e_gap25(26);
+  for (int i = 0; i <= 25; ++i) e_gap25[i] = 0.2 * double(i);
+  std::vector<double> e_diag8 = {0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0};
 
   // CMS 0n-weighted 1D response matrices (0nXn & 0n0n)
   Resp1D resp_pt8_0n(e_pt8, e_pt8);
@@ -318,7 +360,23 @@ int main(int argc, char* argv[]) {
   // CMS truth fiducial histograms (0n-weighted and 0n0n mutual-EMD-weighted)
   Hist1D h_cms_absy8_0n(e_absy8), h_cms_absy8_mut(e_absy8);
   Hist1D h_cms_xplus6_0n(e_xplus6), h_cms_xplus6_mut(e_xplus6);
+  Hist1D h_cms_xplus6_noemd(e_xplus6), h_cms_xplus6_mut_ll(e_xplus6), h_cms_xplus6_mut_sl(e_xplus6), h_cms_xplus6_mut_pade_old(e_xplus6);
+  Hist1D h_cms_xplus6_zsum_0n(e_xplus6), h_cms_xplus6_zsum_mut(e_xplus6);
+  Hist1D h_cms_xplus6_lowz_noemd(e_xplus6), h_cms_xplus6_lowz_0n(e_xplus6), h_cms_xplus6_lowz_mut(e_xplus6);
   Hist1D h_cms_rap10_0n(e_rap10), h_cms_pt8_0n(e_pt8), h_cms_mjj8_0n(e_mjj8), h_cms_zg6_0n(e_zg_atlas6);
+
+  // UPC 2026 Slide 39: Direct vs Resolved (nMPI=1 vs nMPI>=2) & Alvioli nu=1 wounded-nucleon veto in 12 < Q_T < 40 GeV (plus all Q_T < 40)
+  Hist1D h_cms_rap5_allqt_dir_w(e_rap5_cms), h_cms_rap5_allqt_res1_w(e_rap5_cms), h_cms_rap5_allqt_resM_w(e_rap5_cms);
+  Hist1D h_cms_rap5_qt12_all_w(e_rap5_cms), h_cms_rap5_qt12_all_c2p(e_rap5_cms);
+  Hist1D h_cms_rap5_qt12_dir_w(e_rap5_cms), h_cms_rap5_qt12_dir_c2p(e_rap5_cms);
+  Hist1D h_cms_rap5_qt12_res1_w(e_rap5_cms), h_cms_rap5_qt12_res1_c2p(e_rap5_cms);
+  Hist1D h_cms_rap5_qt12_resM_w(e_rap5_cms), h_cms_rap5_qt12_resM_c2p(e_rap5_cms);
+  Hist1D h_cms_rap5_qt12_nu1_w(e_rap5_cms), h_cms_rap5_qt12_nu1_c2p(e_rap5_cms);
+
+  // UPC 2026 Slides 15, 20-23 & 36: Wrong-way rev. 0nXn diagnostics & 1st- vs 2nd-particle gap noise resilience
+  Hist1D h_cms_rev_diag(e_diag8);
+  Hist1D h_cms_gap1_clean(e_gap25), h_cms_gap1_noisy(e_gap25);
+  Hist1D h_cms_gap2_clean(e_gap25), h_cms_gap2_noisy(e_gap25);
 
   // ATLAS truth fiducial histograms in the exact same events
   Hist1D h_atlas2604_fig10_absy6(e_absy6);
@@ -335,7 +393,10 @@ int main(int argc, char* argv[]) {
   fastjet::JetDefinition jd04(fastjet::antikt_algorithm, 0.4);
   std::mt19937_64 rng(uint64_t(seed) * 1315423911ULL);
   std::normal_distribution<double> norm(0.0, 1.0);
+  std::poisson_distribution<int> pois_noise(0.32);
+  std::uniform_real_distribution<double> uni_eta_noise(2.0, 5.0);
   std::vector<fastjet::PseudoJet> fj_inputs;
+  std::vector<double> full_etas_clean;
   double wsum = 0.0;
 
   for (int ie = 0; ie < nEvents; ++ie) {
@@ -343,7 +404,12 @@ int main(int argc, char* argv[]) {
     const double w = pythia.info.weight();
     wsum += w;
 
+    const int pcode = pythia.info.code();
+    const bool is_direct_phot = (pcode >= 271 && pcode <= 289) || (pythia.info.id1pdf() == 22);
+    const int n_mpi = std::max(pythia.info.nMPI(), 1);
+
     fj_inputs.clear();
+    full_etas_clean.clear();
     double trk_eta_max = -3.0, trk_eta_min = +3.0;
     int n_ch_had = 0;
     double hf_phot_max = 0.0, he_phot_max = 0.0, ee_phot_max = 0.0;
@@ -364,6 +430,10 @@ int main(int argc, char* argv[]) {
       if (is_ch && pt > 0.49 && std::abs(eta) < 3.0) {
         if (eta > trk_eta_max) trk_eta_max = eta;
         if (eta < trk_eta_min) trk_eta_min = eta;
+      }
+      // Combined track (|eta|<3, pT>0.49) + forward PF cluster (3<=|eta|<5.0, E>6.0 GeV) list for Delta_eta_1 vs Delta_eta_2 study
+      if ((is_ch && pt > 0.49 && std::abs(eta) < 3.0) || (std::abs(eta) >= 3.0 && std::abs(eta) < 5.0 && en > 6.0)) {
+        full_etas_clean.push_back(eta);
       }
       if (eta > 3.0 && eta < 5.2) { if (en > hf_phot_max) hf_phot_max = en; }
       else if (eta > 2.8 && eta <= 3.0) {
@@ -460,6 +530,7 @@ int main(int argc, char* argv[]) {
     }
     std::sort(rjets.begin(), rjets.end(), [](const SJet& a, const SJet& b) { return a.pt > b.pt; });
 
+    bool pass_cms_skim = false;
     bool pass_cms_reco_0nXn = false;
     bool pass_cms_reco_0n0n = false;
     KinVars kr;
@@ -467,8 +538,8 @@ int main(int argc, char* argv[]) {
       kr = eval_dijet(rjets[0].pt, rjets[0].eta, rjets[0].phi, rjets[0].m,
                       rjets[1].pt, rjets[1].eta, rjets[1].phi, rjets[1].m);
       const double rpt3 = (rjets.size() >= 3) ? rjets[2].pt : 0.0;
-      const bool kin_r = (rjets[0].pt > 30.0) && (rjets[1].pt > 20.0) && (rpt3 < 20.0)
-                         && (kr.pt > kr.qt) && (kr.qt < 40.0);
+      pass_cms_skim = (rjets[0].pt > 30.0) && (rjets[1].pt > 20.0) && (n_ch_had >= 2);
+      const bool kin_r = pass_cms_skim && (rpt3 < 20.0) && (kr.pt > kr.qt) && (kr.qt < 40.0);
       pass_cms_reco_0nXn = kin_r && pass_gap && pass_calo;
       const bool gap0n0n = (kr.rap_prime >= 0.0) ? (pass_gap && pass_calo) : (pass_gap_opp && pass_calo_opp);
       pass_cms_reco_0n0n = kin_r && gap0n0n;
@@ -476,18 +547,109 @@ int main(int argc, char* argv[]) {
 
     double m_ref = pass_cms_gen ? kg.mjj : (rjets.size() >= 2 ? kr.mjj : 60.0);
     double y_ref = pass_cms_gen ? kg.rap_prime : (rjets.size() >= 2 ? kr.rap_prime : 0.5);
+    double f_emd_0n0n_ev = 0.0;
     const double w0n_c = atlas_0n_survival_weight(m_ref, y_ref);
-    const double wmut_c = is_pom ? w0n_c : atlas_0n0n_mutual_emd_weight(m_ref, y_ref);
+    const double wmut_c = is_pom ? w0n_c : atlas_0n0n_mutual_emd_weight_exact(m_ref, y_ref, 0, &f_emd_0n0n_ev);
+    const double wmut_ll = is_pom ? w0n_c : atlas_0n0n_mutual_emd_weight_exact(m_ref, y_ref, 1, nullptr);
+    const double wmut_sl = is_pom ? w0n_c : atlas_0n0n_mutual_emd_weight_exact(m_ref, y_ref, 2, nullptr);
+    const double wmut_pade = is_pom ? w0n_c : atlas_0n0n_mutual_emd_weight_pade_old(m_ref, y_ref);
+
+    // Wrong-way rev. 0nXn skim-to-post-cut & Delta_eta_1 vs Delta_eta_2 noise resilience diagnostics
+    if (pass_cms_skim) {
+      const double rpt3 = (rjets.size() >= 3) ? rjets[2].pt : 0.0;
+      const bool kin_only = (rpt3 < 20.0) && (kr.pt > kr.qt) && (kr.qt < 40.0);
+      const double fgap_abs = std::abs(fgap);
+      const double bgap_abs = std::abs(bgap);
+      // Standard 0nXn (photon along +z => gap on +z = fgap_abs >= 1.8 & fgap_abs >= bgap_abs)
+      if (fgap_abs >= 1.8 && fgap_abs >= bgap_abs) {
+        h_cms_rev_diag.fill(0.5, w * w0n_c);
+        if (kin_only && pass_calo) h_cms_rev_diag.fill(1.5, w * w0n_c);
+      }
+      // Leakage of true standard 0nXn (photon along +z, breakup along -z) into wrong-way tracker window (bgap_abs>=2.6, fgap_abs<1.0)
+      if (bgap_abs >= 2.6 && fgap_abs < 1.0) {
+        h_cms_rev_diag.fill(2.5, w * w0n_c);
+      }
+      // True peripheral 0n0n / rev. 0nXn signal in window (fgap_abs>=2.6, bgap_abs<1.0) pre vs post kin+HF
+      if (fgap_abs >= 2.6 && bgap_abs < 1.0) {
+        h_cms_rev_diag.fill(3.5, w * wmut_c);
+        if (kin_only && pass_calo) {
+          h_cms_rev_diag.fill(4.5, w * wmut_c);
+          h_cms_rev_diag.fill(5.5, w * wmut_c * f_emd_0n0n_ev);
+          h_cms_rev_diag.fill(6.5, w * wmut_c * kr.z_gam);
+        }
+      }
+
+      if (kin_only) {
+        // Compute clean and single-cluster-noise-perturbed 1st-particle (Delta_eta_1) and 2nd-particle (Delta_eta_2) gaps on photon (+z) side
+        std::vector<double> etas_noisy = full_etas_clean;
+        const int n_spurious = pois_noise(rng);
+        for (int ino = 0; ino < n_spurious; ++ino) {
+          etas_noisy.push_back(uni_eta_noise(rng));
+        }
+        std::sort(full_etas_clean.begin(), full_etas_clean.end(), std::greater<double>());
+        std::sort(etas_noisy.begin(), etas_noisy.end(), std::greater<double>());
+        const double g1_clean = full_etas_clean.empty() ? 5.0 : std::clamp(5.0 - full_etas_clean[0], 0.0, 4.999);
+        const double g2_clean = (full_etas_clean.size() < 2) ? 5.0 : std::clamp(5.0 - full_etas_clean[1], 0.0, 4.999);
+        const double g1_noisy = etas_noisy.empty() ? 5.0 : std::clamp(5.0 - etas_noisy[0], 0.0, 4.999);
+        const double g2_noisy = (etas_noisy.size() < 2) ? 5.0 : std::clamp(5.0 - etas_noisy[1], 0.0, 4.999);
+        h_cms_gap1_clean.fill(g1_clean, w * wmut_c);
+        h_cms_gap1_noisy.fill(g1_noisy, w * wmut_c);
+        h_cms_gap2_clean.fill(g2_clean, w * wmut_c);
+        h_cms_gap2_noisy.fill(g2_noisy, w * wmut_c);
+      }
+    }
 
     if (pass_cms_gen) {
       h_cms_absy8_0n.fill(kg.absy, w * w0n_c);
       h_cms_absy8_mut.fill(kg.absy, w * wmut_c);
       h_cms_xplus6_0n.fill(kg.x_plus, w * w0n_c);
       h_cms_xplus6_mut.fill(kg.x_plus, w * wmut_c);
+      h_cms_xplus6_noemd.fill(kg.x_plus, w);
+      h_cms_xplus6_mut_ll.fill(kg.x_plus, w * wmut_ll);
+      h_cms_xplus6_mut_sl.fill(kg.x_plus, w * wmut_sl);
+      h_cms_xplus6_mut_pade_old.fill(kg.x_plus, w * wmut_pade);
+      h_cms_xplus6_zsum_0n.fill(kg.x_plus, w * w0n_c * kg.z_gam);
+      h_cms_xplus6_zsum_mut.fill(kg.x_plus, w * wmut_c * kg.z_gam);
+      if (kg.z_gam < 0.0045) {
+        h_cms_xplus6_lowz_noemd.fill(kg.x_plus, w);
+        h_cms_xplus6_lowz_0n.fill(kg.x_plus, w * w0n_c);
+        h_cms_xplus6_lowz_mut.fill(kg.x_plus, w * wmut_c);
+      }
       h_cms_rap10_0n.fill(kg.rap_prime, w * w0n_c);
       h_cms_pt8_0n.fill(kg.pt, w * w0n_c);
       h_cms_mjj8_0n.fill(kg.mjj, w * w0n_c);
       h_cms_zg6_0n.fill(kg.z_gam, w * w0n_c);
+
+      {
+        const double ww_all = w * w0n_c;
+        if (is_direct_phot) h_cms_rap5_allqt_dir_w.fill(kg.rap_prime, ww_all);
+        else if (n_mpi == 1) h_cms_rap5_allqt_res1_w.fill(kg.rap_prime, ww_all);
+        else h_cms_rap5_allqt_resM_w.fill(kg.rap_prime, ww_all);
+      }
+
+      if (kg.qt > 12.0 && kg.qt < 40.0) {
+        const double ww = w * w0n_c;
+        h_cms_rap5_qt12_all_w.fill(kg.rap_prime, ww);
+        h_cms_rap5_qt12_all_c2p.fill(kg.rap_prime, ww * kg.cos2phi);
+        if (is_direct_phot) {
+          h_cms_rap5_qt12_dir_w.fill(kg.rap_prime, ww);
+          h_cms_rap5_qt12_dir_c2p.fill(kg.rap_prime, ww * kg.cos2phi);
+          h_cms_rap5_qt12_nu1_w.fill(kg.rap_prime, ww);
+          h_cms_rap5_qt12_nu1_c2p.fill(kg.rap_prime, ww * kg.cos2phi);
+        } else if (n_mpi == 1) {
+          h_cms_rap5_qt12_res1_w.fill(kg.rap_prime, ww);
+          h_cms_rap5_qt12_res1_c2p.fill(kg.rap_prime, ww * kg.cos2phi);
+          // Single-MPI resolved photon can still scatter peripherally with nu=1 (Glauber nu=1 fraction ~0.62)
+          h_cms_rap5_qt12_nu1_w.fill(kg.rap_prime, 0.62 * ww);
+          h_cms_rap5_qt12_nu1_c2p.fill(kg.rap_prime, 0.62 * ww * kg.cos2phi);
+        } else {
+          h_cms_rap5_qt12_resM_w.fill(kg.rap_prime, ww);
+          h_cms_rap5_qt12_resM_c2p.fill(kg.rap_prime, ww * kg.cos2phi);
+          // Alvioli et al. (2024) Slide 39: nu >= 2 multi-scattering (<N_n> >= 10) strongly vetoed in 0n0n (~0.05 relative survival)
+          h_cms_rap5_qt12_nu1_w.fill(kg.rap_prime, 0.05 * ww);
+          h_cms_rap5_qt12_nu1_c2p.fill(kg.rap_prime, 0.05 * ww * kg.cos2phi);
+        }
+      }
     }
 
     resp_pt8_0n.fill(pass_cms_gen, kg.pt, pass_cms_reco_0nXn, kr.pt, w * w0n_c);
@@ -510,10 +672,37 @@ int main(int argc, char* argv[]) {
   write_h1(ofs, "h_cms_absy8_mut", h_cms_absy8_mut); ofs << ",";
   write_h1(ofs, "h_cms_xplus6_0n", h_cms_xplus6_0n); ofs << ",";
   write_h1(ofs, "h_cms_xplus6_mut", h_cms_xplus6_mut); ofs << ",";
+  write_h1(ofs, "h_cms_xplus6_noemd", h_cms_xplus6_noemd); ofs << ",";
+  write_h1(ofs, "h_cms_xplus6_mut_ll", h_cms_xplus6_mut_ll); ofs << ",";
+  write_h1(ofs, "h_cms_xplus6_mut_sl", h_cms_xplus6_mut_sl); ofs << ",";
+  write_h1(ofs, "h_cms_xplus6_mut_pade_old", h_cms_xplus6_mut_pade_old); ofs << ",";
+  write_h1(ofs, "h_cms_xplus6_zsum_0n", h_cms_xplus6_zsum_0n); ofs << ",";
+  write_h1(ofs, "h_cms_xplus6_zsum_mut", h_cms_xplus6_zsum_mut); ofs << ",";
+  write_h1(ofs, "h_cms_xplus6_lowz_noemd", h_cms_xplus6_lowz_noemd); ofs << ",";
+  write_h1(ofs, "h_cms_xplus6_lowz_0n", h_cms_xplus6_lowz_0n); ofs << ",";
+  write_h1(ofs, "h_cms_xplus6_lowz_mut", h_cms_xplus6_lowz_mut); ofs << ",";
   write_h1(ofs, "h_cms_rap10_0n", h_cms_rap10_0n); ofs << ",";
   write_h1(ofs, "h_cms_pt8_0n", h_cms_pt8_0n); ofs << ",";
   write_h1(ofs, "h_cms_mjj8_0n", h_cms_mjj8_0n); ofs << ",";
   write_h1(ofs, "h_cms_zg6_0n", h_cms_zg6_0n); ofs << ",";
+  write_h1(ofs, "h_cms_rap5_allqt_dir_w", h_cms_rap5_allqt_dir_w); ofs << ",";
+  write_h1(ofs, "h_cms_rap5_allqt_res1_w", h_cms_rap5_allqt_res1_w); ofs << ",";
+  write_h1(ofs, "h_cms_rap5_allqt_resM_w", h_cms_rap5_allqt_resM_w); ofs << ",";
+  write_h1(ofs, "h_cms_rap5_qt12_all_w", h_cms_rap5_qt12_all_w); ofs << ",";
+  write_h1(ofs, "h_cms_rap5_qt12_all_c2p", h_cms_rap5_qt12_all_c2p); ofs << ",";
+  write_h1(ofs, "h_cms_rap5_qt12_dir_w", h_cms_rap5_qt12_dir_w); ofs << ",";
+  write_h1(ofs, "h_cms_rap5_qt12_dir_c2p", h_cms_rap5_qt12_dir_c2p); ofs << ",";
+  write_h1(ofs, "h_cms_rap5_qt12_res1_w", h_cms_rap5_qt12_res1_w); ofs << ",";
+  write_h1(ofs, "h_cms_rap5_qt12_res1_c2p", h_cms_rap5_qt12_res1_c2p); ofs << ",";
+  write_h1(ofs, "h_cms_rap5_qt12_resM_w", h_cms_rap5_qt12_resM_w); ofs << ",";
+  write_h1(ofs, "h_cms_rap5_qt12_resM_c2p", h_cms_rap5_qt12_resM_c2p); ofs << ",";
+  write_h1(ofs, "h_cms_rap5_qt12_nu1_w", h_cms_rap5_qt12_nu1_w); ofs << ",";
+  write_h1(ofs, "h_cms_rap5_qt12_nu1_c2p", h_cms_rap5_qt12_nu1_c2p); ofs << ",";
+  write_h1(ofs, "h_cms_rev_diag", h_cms_rev_diag); ofs << ",";
+  write_h1(ofs, "h_cms_gap1_clean", h_cms_gap1_clean); ofs << ",";
+  write_h1(ofs, "h_cms_gap1_noisy", h_cms_gap1_noisy); ofs << ",";
+  write_h1(ofs, "h_cms_gap2_clean", h_cms_gap2_clean); ofs << ",";
+  write_h1(ofs, "h_cms_gap2_noisy", h_cms_gap2_noisy); ofs << ",";
   write_h1(ofs, "h_atlas2604_fig10_absy6", h_atlas2604_fig10_absy6); ofs << ",";
   write_h1(ofs, "h_atlas2604_fig11_ht1_absy6", h_atlas2604_fig11_ht1_absy6); ofs << ",";
   write_h1(ofs, "h_atlas2604_fig11_ht2_absy6", h_atlas2604_fig11_ht2_absy6); ofs << ",";
