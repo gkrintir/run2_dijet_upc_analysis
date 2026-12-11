@@ -20,6 +20,7 @@ This directory provides a self-contained, vectorized Python (`uproot` + `awkward
 - **[`evaluate_wp2_results_and_plots.py`](evaluate_wp2_results_and_plots.py)** — Evaluates the 2018 PbPb `HIForward` data-driven trigger efficiency (`L1_SingleEG5_BptxAND` & `HLT_HIUPCSingleEG5NotHF2Pixel_SingleTrack_v1`) and propagates `1/ε(Q_T)` and `1/ε(Q_T, φ)` through 2D Bayesian unfolding (`C-22, C-70`).
 - **[`evaluate_atlas2604_0n0n_improvements.py`](evaluate_atlas2604_0n0n_improvements.py)** — Applies the `arXiv:2604.24435` `0n0n` upgrades: coherent nuclear `γ + ℙ → dijets` (`B_0 = 200 GeV⁻²`) response, 3-component `0n0n` template decomposition (`γ + Pb` peripheral `88.2%`, `γ + ℙ` `11.1%`, `γ + γ` `0.7%`), `γA → γℙ` transfer systematic, and bug-fixed `|y_dijet|` unfolding revealing the `3.0σ` forward nuclear-skin suppression (`data/atlas2604_0n0n_improvements_summary.json`).
 - **[`extract_cms_xsec_vs_theory_and_atlas.py`](extract_cms_xsec_vs_theory_and_atlas.py)** — Extracts unfolded absolute fiducial and differential cross sections (`R = 0.2, 0.4, 0.6` `0nXn` & `0n + incl. Pb`, plus `R = 0.4` `0n0n` coherent `γ + ℙ` and `0n0n / 0nXn` peripheral `γ + A` vs. `x_+`) and compares against Sherpa `NLO+PS` / `LO+PS`, WP1 `Pythia 8.311`, Guzey–Klasen NLO, and all three 5.02 TeV ATLAS UPC jet papers (`arXiv:2409.11060`, `arXiv:2604.24435`, `arXiv:2604.20559`) using `data/atlas_reference_xsecs.json` and `data/atlas_cms_phase_space_bridge.json`.
+- **[`evaluate_valo10_plgamma26_and_sherpa2612.py`](evaluate_valo10_plgamma26_and_sherpa2612.py)** — Compares unfolded 2018 CMS `HIN-24-022` Data (plus 2015 CMS `HIN-18-011` PRL and 2025 ATLAS `arXiv:2409.11060`) against `VALO1.0` (`arXiv:2606.07189`, UPC 2026) vs. `PLγ26` (`arXiv:2610.31224`) photon PDFs, Sherpa 3.1 `NLO+PS` `MSbar` Direct (`51.5%`) vs. Resolved (`48.5%`) decomposition, and `nCTEQ15WZSIH` vs. `nNNPDF3.0` rapidity ratios (`arXiv:2612.11036`), writing `data/valo10_plgamma26_and_sherpa2612_comparison.json` and `plots/xsec_fig5_valo10_vs_plgamma26_and_direct_resolved_nlo.png`.
 
 ## Quick Reproduction Commands
 
@@ -34,7 +35,7 @@ python3 run_full_reproduction_and_fixes.py \
   --pub-dir /path/to/rootFiles_HIN_24_022 \
   --plot-dir ./plots
 
-# 3. Re-run ATLAS arXiv:2604.24435 0n0n upgrades & CMS absolute/differential cross-section extraction
+# 3. Re-run ATLAS arXiv:2604.24435 0n0n upgrades, CMS cross-section extraction & VALO1.0/PLgamma26 comparison
 python3 evaluate_atlas2604_0n0n_improvements.py \
   --sim-dir /path/to/wp1_sim_merged \
   --pub-dir /path/to/rootFiles_HIN_24_022
@@ -43,6 +44,7 @@ python3 extract_cms_xsec_vs_theory_and_atlas.py \
   --wp1-sherpa-dir /path/to/wp1_sim_merged \
   --wp1-2604-dir /path/to/wp1_sim_merged \
   --pub-dir /path/to/rootFiles_HIN_24_022
+python3 evaluate_valo10_plgamma26_and_sherpa2612.py
 
 # 4. (Optional) Rebuild wp3_R{2,4,6}.npz from raw 9.9 GB CERNBox/EOS looseCuts skims
 python3 process_skim_wp3.py --radius R2 --skim /path/to/pythiaPF_miniAOD_looseCuts_R20.root --pub-dir /path/to/rootFiles_HIN_24_022
